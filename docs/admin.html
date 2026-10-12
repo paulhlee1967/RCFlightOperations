@@ -197,10 +197,18 @@
           <tr><td>Status</td><td>Maintenance-mode banner, database and upload health, AMA lookup check, and a message to every admin user</td></tr>
           <tr><td>Email</td><td>SMTP, a test message, and Sender.net reminder opt-out (see <a href="#sender-opt-out">below</a>)</td></tr>
           <tr><td>Payments</td><td>Stripe keys, webhook secret, and the application signing secret for <code>apply.php</code> — see <a href="applications.html#setup">Applications — Public form setup</a></td></tr>
-          <tr><td>Scheduled mail</td><td>Monthly board packet and the weekly Current Members PDF (see <a href="reports.html#weekly-roster">Reports</a>)</td></tr>
+          <tr><td>Scheduled mail</td><td>Monthly board packet, the weekly Current Members PDF (see <a href="reports.html#weekly-roster">Reports</a>), and the weekly staff AMA digest</td></tr>
         </tbody>
       </table>
     </div>
+    <p>
+      The <strong>weekly staff AMA digest</strong> lists current members whose AMA membership is already
+      expired or expiring within a set number of days (default 60). Turn it on under
+      <strong>Scheduled mail</strong>: enable switch, weekday, look-ahead, and explicit recipient
+      addresses. The daily <code>scripts/send_reminders.php</code> cron sends it once per week, on or
+      after that weekday. Staff logins are not added automatically. Run
+      <code>scripts/migrate_staff_ama_digest.sql</code> on an existing site before enabling.
+    </p>
 
     <!-- ── Email ── -->
     <h2 id="email">Email</h2>

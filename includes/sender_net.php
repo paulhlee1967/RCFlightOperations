@@ -351,7 +351,7 @@ function sender_net_subscriber_channel_active(?array $subscriberData, string $ch
 }
 
 /**
- * Whether AMA/FAA reminders may be sent (transactional / reminder channel only).
+ * Whether AMA expiry reminders may be sent (transactional / reminder channel only).
  *
  * Newsletter and campaign opt-out in Sender is separate and does not block reminders.
  *

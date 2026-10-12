@@ -91,6 +91,7 @@ mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_email_opt_in.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_application_emails.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_board_packet.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_current_members_digest.sql
+mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_staff_ama_digest.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_incident_photos.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_member_portal.sql
 mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_member_trust_ledger.sql
@@ -112,6 +113,7 @@ mysql -u YOUR_DB_USER -p YOUR_DB_NAME < scripts/migrate_rate_limit_events.sql
 | `migrate_application_emails.sql` | Adds applicant email delivery tracking and staff information-request history |
 | `migrate_board_packet.sql` | Creates `board_packet_deliveries` log table and board packet `system_config` keys |
 | `migrate_current_members_digest.sql` | Creates `current_members_digest_deliveries` and weekly Current Members PDF `system_config` keys |
+| `migrate_staff_ama_digest.sql` | Creates `staff_ama_digest_deliveries` and weekly staff AMA digest `system_config` keys |
 | `migrate_incident_photos.sql` | Creates `incident_photos` table for incident photo attachments |
 | `migrate_member_portal.sql` | Creates `member_magic_links` for passwordless member self-service profile links |
 | `migrate_member_trust_ledger.sql` | Adds TRUST on `members`, copies attestation from approved applications, and records Stripe/waived application payments on `payments` (`amount_processing_fee`, `application_id`) |
@@ -202,6 +204,8 @@ After uploading files and importing the database:
    php /path/to/RCFlightOperations/scripts/send_reminders.php
    ```
    Use `--dry-run` to preview sends and opt-out skips. Use `--test-email=you@example.com` with optional `--test-limit=3` to sample templates. Use `--dump-sender-payload` to write the first Sender API body to `logs/sender_payload_dump.json` (token redacted).
+
+   The same daily job can send the **weekly staff AMA digest** (current members whose AMA is expired or expiring soon). After `scripts/migrate_staff_ama_digest.sql`, turn it on under **Administration → System → Scheduled mail** (enable, weekday, look-ahead days, explicit recipients). It sends once per ISO week, on or after the configured weekday. It does not mail every staff login. `--staff-digest` runs it immediately (still requires enabled + recipients). `--only-staff-digest` skips member reminders. `--force` bypasses the weekday and the weekly send slot. `--test-email=` with `--staff-digest` sends the digest to one address without using the week's slot.
 
    **Sender.net (recommended):** In **Administration → System → Email**, set the Sender API token and **members group ID**. Set `canonical_host` (or `public_base_url`) in `config.php` so reminder emails include working logo and unsubscribe links. Reminders check **transactional** opt-out only — newsletter unsubscribes in Sender do not block reminders. Each reminder includes a signed link to `unsubscribe.php` for reminder-only opt-out.
 

@@ -45,7 +45,7 @@ function installation_normalize_tab(string $tab): string
 
 /**
  * system_config keys owned by one System save action.
- * Board packet and weekly roster stay separate so saving one does not clear the other.
+ * Board packet, weekly roster, and the staff AMA digest stay separate so saving one does not clear the others.
  * The visible "scheduled" tab has no keys of its own.
  *
  * @return list<string>
@@ -84,6 +84,12 @@ function installation_config_group_keys(string $group): array
             'current_members_digest_weekday',
             'current_members_digest_recipients',
         ],
+        'staff_digest' => [
+            'staff_ama_digest_enabled',
+            'staff_ama_digest_weekday',
+            'staff_ama_digest_window',
+            'staff_ama_digest_recipients',
+        ],
         default => [],
     };
 }
@@ -103,6 +109,10 @@ function installation_posted_config_value(string $key, array $post): string
         'current_members_digest_enabled' => empty($post['current_members_digest_enabled']) ? '0' : '1',
         'current_members_digest_weekday' => (string) max(1, min(7, (int) ($post['current_members_digest_weekday'] ?? 1))),
         'current_members_digest_recipients' => trim((string) ($post['current_members_digest_recipients'] ?? '')),
+        'staff_ama_digest_enabled' => empty($post['staff_ama_digest_enabled']) ? '0' : '1',
+        'staff_ama_digest_weekday' => (string) max(1, min(7, (int) ($post['staff_ama_digest_weekday'] ?? 1))),
+        'staff_ama_digest_window' => (string) max(1, min(365, (int) ($post['staff_ama_digest_window'] ?? 60))),
+        'staff_ama_digest_recipients' => trim((string) ($post['staff_ama_digest_recipients'] ?? '')),
         'renewal_prebook_start_month' => (string) max(1, min(12, (int) ($post['renewal_prebook_start_month'] ?? 10))),
         'renewal_prebook_start_day' => (string) renewal_prebook_clamp_day(
             (int) ($post['renewal_prebook_start_month'] ?? 10),
@@ -419,6 +429,88 @@ function current_members_digest_recipients(PDO $pdo): array
     try {
         $stmt = $pdo->prepare('SELECT config_value FROM system_config WHERE config_key = ? LIMIT 1');
         $stmt->execute(['current_members_digest_recipients']);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $raw = trim((string) ($row['config_value'] ?? ''));
+        if ($raw === '') {
+            return [];
+        }
+        require_once __DIR__ . '/report_email_html.php';
+
+        return report_email_parse_addresses($raw);
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** Whether the weekly staff AMA expiring-soon digest is enabled. Default false. */
+function staff_ama_digest_enabled(PDO $pdo): bool
+{
+    try {
+        $stmt = $pdo->prepare('SELECT config_value FROM system_config WHERE config_key = ? LIMIT 1');
+        $stmt->execute(['staff_ama_digest_enabled']);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return isset($row['config_value']) && $row['config_value'] === '1';
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * ISO weekday (1 = Monday … 7 = Sunday) for the staff AMA digest. Default Monday.
+ */
+function staff_ama_digest_weekday(PDO $pdo): int
+{
+    $default = 1;
+    try {
+        $stmt = $pdo->prepare('SELECT config_value FROM system_config WHERE config_key = ? LIMIT 1');
+        $stmt->execute(['staff_ama_digest_weekday']);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row && isset($row['config_value']) && $row['config_value'] !== '') {
+            $day = (int) $row['config_value'];
+            if ($day >= 1 && $day <= 7) {
+                return $day;
+            }
+        }
+    } catch (Throwable $e) {
+    }
+
+    return $default;
+}
+
+/**
+ * How many days ahead the staff AMA digest includes (already expired, plus this window).
+ * Default 60. Clamped to 1–365.
+ */
+function staff_ama_digest_window(PDO $pdo): int
+{
+    $default = 60;
+    try {
+        $stmt = $pdo->prepare('SELECT config_value FROM system_config WHERE config_key = ? LIMIT 1');
+        $stmt->execute(['staff_ama_digest_window']);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row && isset($row['config_value']) && $row['config_value'] !== '') {
+            $days = (int) $row['config_value'];
+            if ($days >= 1 && $days <= 365) {
+                return $days;
+            }
+        }
+    } catch (Throwable $e) {
+    }
+
+    return $default;
+}
+
+/**
+ * Configured staff AMA digest recipients.
+ *
+ * @return array<int, string>
+ */
+function staff_ama_digest_recipients(PDO $pdo): array
+{
+    try {
+        $stmt = $pdo->prepare('SELECT config_value FROM system_config WHERE config_key = ? LIMIT 1');
+        $stmt->execute(['staff_ama_digest_recipients']);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $raw = trim((string) ($row['config_value'] ?? ''));
         if ($raw === '') {

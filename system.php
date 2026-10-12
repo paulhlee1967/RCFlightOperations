@@ -114,6 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'save_email'         => ['group' => 'email', 'tab' => 'email'],
         'save_board_packet'  => ['group' => 'board_packet', 'tab' => 'scheduled'],
         'save_roster_digest' => ['group' => 'roster_digest', 'tab' => 'scheduled'],
+        'save_staff_digest'  => ['group' => 'staff_digest', 'tab' => 'scheduled'],
     ];
 
     if (isset($saveGroups[$action])) {
@@ -146,6 +147,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     . implode(', ', $invalidRoster) . '.';
             } elseif (!empty($_POST['current_members_digest_enabled']) && board_packet_parse_addresses($rosterRecipientsRaw) === []) {
                 $error = 'Weekly roster email is enabled but no valid recipient addresses are configured.';
+            }
+        } elseif ($group === 'staff_digest') {
+            $staffRecipientsRaw = trim((string) ($_POST['staff_ama_digest_recipients'] ?? ''));
+            $invalidStaff = board_packet_invalid_address_tokens($staffRecipientsRaw);
+            $staffWindow = (int) ($_POST['staff_ama_digest_window'] ?? 60);
+            if ($invalidStaff !== []) {
+                $error = 'Invalid staff AMA digest recipient address'
+                    . (count($invalidStaff) !== 1 ? 'es' : '') . ': '
+                    . implode(', ', $invalidStaff) . '.';
+            } elseif ($staffWindow < 1 || $staffWindow > 365) {
+                $error = 'Staff AMA digest window must be between 1 and 365 days.';
+            } elseif (!empty($_POST['staff_ama_digest_enabled']) && board_packet_parse_addresses($staffRecipientsRaw) === []) {
+                $error = 'Staff AMA digest is enabled but no valid recipient addresses are configured.';
             }
         }
 
@@ -186,7 +200,7 @@ $expectedTables = [
     'member_membership_years', 'member_applications', 'membership_comp_invites',
     'membership_discount_codes',
     'member_application_emails', 'member_application_info_requests',
-    'board_packet_deliveries', 'current_members_digest_deliveries', 'member_magic_links', 'system_config', 'operator_messages',
+    'board_packet_deliveries', 'current_members_digest_deliveries', 'staff_ama_digest_deliveries', 'member_magic_links', 'system_config', 'operator_messages',
     'rate_limit_events',
 ];
 foreach ($expectedTables as $tbl) {
@@ -224,6 +238,12 @@ $rosterWeekday = isset($configRows['current_members_digest_weekday'])
     ? max(1, min(7, (int) $configRows['current_members_digest_weekday']))
     : 1;
 $rosterWeekdayLabels = current_members_digest_weekday_labels();
+$staffWeekday = isset($configRows['staff_ama_digest_weekday'])
+    ? max(1, min(7, (int) $configRows['staff_ama_digest_weekday']))
+    : 1;
+$staffWindow = isset($configRows['staff_ama_digest_window'])
+    ? max(1, min(365, (int) $configRows['staff_ama_digest_window']))
+    : 60;
 ?>
 
 <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
@@ -506,7 +526,59 @@ $rosterWeekdayLabels = current_members_digest_weekday_labels();
                 </div>
             </div>
 
-            <button type="submit" class="btn btn-primary">Save weekly roster settings</button>
+            <button type="submit" class="btn btn-primary mb-4">Save weekly roster settings</button>
+        </form>
+
+        <form method="post" action="system.php?tab=scheduled">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="save_staff_digest">
+            <input type="hidden" name="tab" value="scheduled">
+
+            <div class="card mb-4">
+                <div class="card-header fw-semibold">Weekly staff AMA digest</div>
+                <div class="card-body">
+                    <p class="text-muted small">
+                        Automatic email listing current members whose AMA membership is already expired
+                        or expiring soon. Recipients must be listed explicitly — staff logins are not inferred.
+                        The same daily <code>scripts/send_reminders.php</code> cron sends this once per week,
+                        on or after the weekday below.
+                        Run <code>scripts/migrate_staff_ama_digest.sql</code> on existing installations before enabling.
+                    </p>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input type="checkbox" class="form-check-input" id="staff_ama_digest_enabled" name="staff_ama_digest_enabled" value="1"
+                                       <?= !empty($configRows['staff_ama_digest_enabled']) && $configRows['staff_ama_digest_enabled'] === '1' ? 'checked' : '' ?>>
+                                <label class="form-check-label" for="staff_ama_digest_enabled">Enable automatic weekly staff AMA digest</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="staff_ama_digest_weekday">Send weekday</label>
+                            <select class="form-select" id="staff_ama_digest_weekday" name="staff_ama_digest_weekday">
+                                <?php foreach ($rosterWeekdayLabels as $dayNum => $dayLabel): ?>
+                                <option value="<?= (int) $dayNum ?>"<?= $staffWeekday === (int) $dayNum ? ' selected' : '' ?>><?= h($dayLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="form-text">Cron should run daily. The first run on or after this weekday sends once for that week.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="staff_ama_digest_window">Look-ahead (days)</label>
+                            <input type="number" class="form-control" id="staff_ama_digest_window" name="staff_ama_digest_window"
+                                   min="1" max="365" value="<?= (int) $staffWindow ?>">
+                            <div class="form-text">Includes AMA dates that are already past, plus expirations within this many days.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="staff_ama_digest_recipients">Recipients</label>
+                            <input type="text" class="form-control" id="staff_ama_digest_recipients" name="staff_ama_digest_recipients"
+                                   value="<?= h($configRows['staff_ama_digest_recipients'] ?? '') ?>"
+                                   placeholder="membership@club.org, treasurer@club.org">
+                            <div class="form-text">Comma- or semicolon-separated addresses. Every address is validated when you save.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Save staff digest settings</button>
         </form>
     </div>
 

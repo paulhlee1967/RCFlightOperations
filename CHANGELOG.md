@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Weekly staff AMA digest settings** — System → Scheduled mail can enable the digest, choose a weekday, set the look-ahead (default 60 days), and list recipient addresses. The daily `scripts/send_reminders.php` cron sends it once per ISO week. It no longer goes out every Monday to every staff, manager, treasurer, and editor login. Migration: [`scripts/migrate_staff_ama_digest.sql`](scripts/migrate_staff_ama_digest.sql).
 - **Weekly Current Members PDF** — Cron emails the Current members report as a branded PDF. The roster year follows the renewal season start (next year from that date through December 31; otherwise the current year). Settings: Administration → System → Scheduled mail. Migration: [`scripts/migrate_current_members_digest.sql`](scripts/migrate_current_members_digest.sql). Cron: `scripts/send_current_members_digest.php`.
 - **Renewal-season reports** — **Signed up for year** lists everyone whose membership runs through the selected year (defaults to next year during the pre-book window) and can email that group. **Renewal progress** summarizes returning renewals, new signups, not yet renewed, and the renewal rate. The dashboard shows a **Signed up** card for next year during renewal season.
 - **Campaign discount codes** — Staff-managed reusable codes on [`discount_codes.php`](discount_codes.php) (percent or dollar off dues, initiation, or both, with optional expiration). Applied on `/apply.php` before Stripe; complimentary invites remain the $0 path. Hardcoded full-waiver coupon codes were removed. Migration: [`scripts/migrate_membership_discount_codes.sql`](scripts/migrate_membership_discount_codes.sql).
@@ -21,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **AMA expiry reminder copy** — Comments and column notes that still described scheduled FAA expiry mail now say AMA only. The unused `templates/email/faa_expiry_30.php` and `faa_expiry_60.php` templates stay in the repo.
 - **Administration screens** — Configuration is the club page: Club (name, logo, colors, support and membership email) and Membership (renewal season start, first complete records year, dues). The old Installation page is **System** (`system.php`) in the menu: Status, Email, Payments, and Scheduled mail. The unused App name field is gone; the navbar uses Club name.
 - **Discount codes can be edited** — Expired and disabled campaign codes (and active ones) can be updated from Discount codes: code text, amount, what it applies to, notes, and expiration. A new expiration date brings an expired code back; a disabled code stays off until it is enabled.
 - **Member CSV export** — Short list is name, email, phone, AMA number, and AMA expiry. The email-only list is gone. Full export, the import sample, and CSV import no longer include FAA number or expiry.

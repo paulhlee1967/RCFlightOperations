@@ -182,6 +182,8 @@ If your club uses [Sender.net](https://www.sender.net) for newsletters and membe
 
 Optional fallback in `config.php`: see the `sender` block in `config.php.example`.
 
+The same daily job sends the weekly staff AMA digest when it is enabled under **Administration → System → Scheduled mail** (recipients, weekday, and look-ahead). It does not mail every staff login.
+
 To send reminder emails on a schedule, run from cron (e.g. daily):
 
 ```bash

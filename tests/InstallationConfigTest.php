@@ -85,8 +85,44 @@ final class InstallationConfigTest extends TestCase
         );
         $this->assertNotContains('current_members_digest_recipients', $board);
 
+        $staff = installation_config_group_keys('staff_digest');
+        $this->assertSame(
+            [
+                'staff_ama_digest_enabled',
+                'staff_ama_digest_weekday',
+                'staff_ama_digest_window',
+                'staff_ama_digest_recipients',
+            ],
+            $staff
+        );
+        $this->assertNotContains('staff_ama_digest_recipients', $roster);
+
         $this->assertSame([], installation_config_group_keys('scheduled'));
         $this->assertSame([], installation_config_group_keys('tools'));
+    }
+
+    public function test_staff_digest_posted_values_are_clamped(): void
+    {
+        $this->assertSame('0', installation_posted_config_value('staff_ama_digest_enabled', []));
+        $this->assertSame('1', installation_posted_config_value('staff_ama_digest_enabled', [
+            'staff_ama_digest_enabled' => '1',
+        ]));
+        $this->assertSame('1', installation_posted_config_value('staff_ama_digest_weekday', [
+            'staff_ama_digest_weekday' => '0',
+        ]));
+        $this->assertSame('7', installation_posted_config_value('staff_ama_digest_weekday', [
+            'staff_ama_digest_weekday' => '9',
+        ]));
+        $this->assertSame('60', installation_posted_config_value('staff_ama_digest_window', []));
+        $this->assertSame('1', installation_posted_config_value('staff_ama_digest_window', [
+            'staff_ama_digest_window' => '0',
+        ]));
+        $this->assertSame('365', installation_posted_config_value('staff_ama_digest_window', [
+            'staff_ama_digest_window' => '999',
+        ]));
+        $this->assertSame('membership@club.org', installation_posted_config_value('staff_ama_digest_recipients', [
+            'staff_ama_digest_recipients' => '  membership@club.org  ',
+        ]));
     }
 
     public function test_prebook_day_clamps_to_month_length(): void

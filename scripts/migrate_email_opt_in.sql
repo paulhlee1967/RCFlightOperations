@@ -1,4 +1,4 @@
--- Email opt-in preferences for club events and AMA/FAA expiry reminders.
+-- Email opt-in preferences for club events and AMA expiry reminders.
 -- Safe to re-run (idempotent column checks).
 
 SET @app_club_col = (
@@ -20,7 +20,7 @@ SET @app_rem_col = (
 );
 SET @sql_app_rem = IF(
   @app_rem_col = 0,
-  'ALTER TABLE `member_applications` ADD COLUMN `email_opt_in_expiry_reminders` tinyint(1) NOT NULL DEFAULT 0 COMMENT ''Applicant opted in to AMA/FAA expiry reminder emails'' AFTER `email_opt_in_club_events`',
+  'ALTER TABLE `member_applications` ADD COLUMN `email_opt_in_expiry_reminders` tinyint(1) NOT NULL DEFAULT 0 COMMENT ''Applicant opted in to AMA expiry reminder emails'' AFTER `email_opt_in_club_events`',
   'SELECT 1'
 );
 PREPARE stmt_app_rem FROM @sql_app_rem;
@@ -46,7 +46,7 @@ SET @mem_rem_col = (
 );
 SET @sql_mem_rem = IF(
   @mem_rem_col = 0,
-  'ALTER TABLE `members` ADD COLUMN `email_opt_in_expiry_reminders` tinyint(1) NOT NULL DEFAULT 1 COMMENT ''AMA/FAA expiry reminder emails (Sender transactional channel)'' AFTER `email_opt_in_club_events`',
+  'ALTER TABLE `members` ADD COLUMN `email_opt_in_expiry_reminders` tinyint(1) NOT NULL DEFAULT 1 COMMENT ''AMA expiry reminder emails (Sender transactional channel)'' AFTER `email_opt_in_club_events`',
   'SELECT 1'
 );
 PREPARE stmt_mem_rem FROM @sql_mem_rem;

@@ -1519,7 +1519,7 @@ function membership_application_ensure_email_opt_in_schema(PDO $pdo): void
             $pdo->exec("ALTER TABLE member_applications ADD COLUMN email_opt_in_club_events tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Applicant opted in to club event/announcement emails' AFTER email");
         }
         if (!isset($columns['email_opt_in_expiry_reminders'])) {
-            $pdo->exec("ALTER TABLE member_applications ADD COLUMN email_opt_in_expiry_reminders tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Applicant opted in to AMA/FAA expiry reminder emails' AFTER email_opt_in_club_events");
+            $pdo->exec("ALTER TABLE member_applications ADD COLUMN email_opt_in_expiry_reminders tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Applicant opted in to AMA expiry reminder emails' AFTER email_opt_in_club_events");
         }
     } catch (Throwable $e) {
     }
@@ -1534,7 +1534,7 @@ function membership_application_ensure_email_opt_in_schema(PDO $pdo): void
             $pdo->exec("ALTER TABLE members ADD COLUMN email_opt_in_club_events tinyint(1) NOT NULL DEFAULT 1 COMMENT 'Club event/announcement emails (Sender campaign channel)' AFTER email");
         }
         if (!isset($columns['email_opt_in_expiry_reminders'])) {
-            $pdo->exec("ALTER TABLE members ADD COLUMN email_opt_in_expiry_reminders tinyint(1) NOT NULL DEFAULT 1 COMMENT 'AMA/FAA expiry reminder emails (Sender transactional channel)' AFTER email_opt_in_club_events");
+            $pdo->exec("ALTER TABLE members ADD COLUMN email_opt_in_expiry_reminders tinyint(1) NOT NULL DEFAULT 1 COMMENT 'AMA expiry reminder emails (Sender transactional channel)' AFTER email_opt_in_club_events");
         }
     } catch (Throwable $e) {
     }

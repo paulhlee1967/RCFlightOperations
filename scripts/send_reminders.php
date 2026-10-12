@@ -10,6 +10,7 @@
  *   php scripts/send_reminders.php --dry-run --test-email=you@example.com --dump-sender-payload
  *   php scripts/send_reminders.php --staff-digest
  *   php scripts/send_reminders.php --staff-digest --only-staff-digest
+ *   php scripts/send_reminders.php --only-staff-digest --force
  *
  * --dump-sender-payload[=path]  Write the first Sender.net API request body to JSON
  *                               (default: logs/sender_payload_dump.json). Token redacted.
@@ -23,12 +24,16 @@
  *                    limit). Counts each template attempt (sent, skipped, or
  *                    dry-run), across AMA batches.
  *
- * --staff-digest             Send a weekly summary email (one email per staff user)
- *                            to active users with role staff or manager, listing
- *                            current members whose AMA credentials are expired
- *                            or expiring soon (default: 60 days).
- * --staff-digest-window=N    Window in days for expiring-soon (default: 60).
+ * Staff AMA digest (System → Scheduled mail): when enabled, the daily cron sends
+ * once per ISO week on or after the configured weekday, to the configured
+ * addresses. The message lists current members whose AMA is expired or expiring
+ * within the configured window (default 60 days).
+ *
+ * --staff-digest             Run the digest this invocation (bypass weekday; still
+ *                            requires enabled + recipients unless --test-email).
+ * --staff-digest-window=N    Override the configured look-ahead for this run (1–365).
  * --only-staff-digest        Skip member reminders; run digest only.
+ * --force                    Bypass weekday and weekly idempotency for the digest.
  *
  * Skips recipients who opted out of transactional (reminder) email in Sender.net
  * when a Sender API token is configured (Administration → System → Email).
@@ -106,6 +111,7 @@ try {
     require $baseDir . '/includes/mail.php';
     require $baseDir . '/includes/email_templates.php';
     require $baseDir . '/includes/installation_config.php';
+    require $baseDir . '/includes/staff_ama_digest.php';
     require $baseDir . '/includes/sender_net.php';
     require $baseDir . '/includes/member_portal.php';
     require $baseDir . '/templates/email/email_layout.php';
@@ -131,7 +137,9 @@ $dumpSenderPayload   = null;
 $senderPayloadDumped = false;
 $staffDigest         = false;
 $staffDigestWindow   = 60;
+$staffDigestWindowOverridden = false;
 $onlyStaffDigest     = false;
+$force               = false;
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--dry-run') {
@@ -155,8 +163,11 @@ foreach (array_slice($argv, 1) as $arg) {
         $staffDigest = true;
     } elseif ($arg === '--only-staff-digest') {
         $onlyStaffDigest = true;
+    } elseif ($arg === '--force') {
+        $force = true;
     } elseif (preg_match('/^--staff-digest-window=(\d+)$/', $arg, $m)) {
         $staffDigestWindow = (int) $m[1];
+        $staffDigestWindowOverridden = true;
         if ($staffDigestWindow < 1 || $staffDigestWindow > 365) {
             send_reminders_out('--staff-digest-window must be between 1 and 365.', true);
             exit(1);
@@ -207,6 +218,7 @@ flightops_log('INFO', 'send_reminders: start', [
     'staff_digest' => $staffDigest,
     'staff_digest_window' => $staffDigestWindow,
     'only_staff_digest' => $onlyStaffDigest,
+    'force' => $force,
 ], 'cron');
 
 function send_reminder_test_limit_reached(?int $testLimit, int $testCount): bool
@@ -316,7 +328,7 @@ function send_reminder_message(
     }
 
     try {
-        // One-click profile update for AMA/FAA date/card after renewing externally.
+        // One-click profile update so the member can record a renewed AMA date.
         // Skip persisting tokens on dry-run so we do not consume magic links.
         member_portal_attach_profile_update_vars(
             $pdo,
@@ -472,36 +484,22 @@ function staff_digest_rows(PDO $pdo, int $windowDays): array
 }
 
 /**
- * Send staff digest to manager/staff users (one email per staff user).
+ * Send the staff AMA digest to the configured addresses.
+ *
+ * @param list<string> $recipients
  */
 function send_staff_digest(
     PDO $pdo,
     string $clubName,
     int $windowDays,
+    array $recipients,
     array $mailCfg,
     bool $dryRun,
     int &$sent,
     int &$errors
 ): void {
-    $staff = [];
-    try {
-        $stmt = $pdo->prepare("SELECT email, name, role FROM users WHERE active = 1 AND role IN ('staff','manager','treasurer','editor')");
-        $stmt->execute();
-        $staff = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    } catch (Throwable $e) {
-        $staff = [];
-    }
-
-    $recipients = [];
-    foreach ($staff as $u) {
-        $email = trim((string) ($u['email'] ?? ''));
-        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $recipients[$email] = trim((string) ($u['name'] ?? ''));
-        }
-    }
-
     if ($recipients === []) {
-        echo "No active manager/staff users found for staff digest.\n";
+        echo "No staff AMA digest recipients configured.\n";
         return;
     }
 
@@ -550,12 +548,16 @@ function send_staff_digest(
     $html = emailWrap($content, [
         'club_name'   => $clubName,
         'eyebrow'     => 'Staff digest',
-        'footer_note' => 'This weekly digest is sent to Membership Manager and Club Staff users only.',
+        'footer_note' => 'This weekly digest goes to the addresses configured under System → Scheduled mail.',
     ], $pdo);
 
-    foreach ($recipients as $addr => $name) {
+    foreach ($recipients as $addr) {
+        $addr = trim((string) $addr);
+        if ($addr === '') {
+            continue;
+        }
         if ($dryRun) {
-            echo "[dry-run] Would send staff digest to {$addr}" . ($name !== '' ? " ({$name})" : '') . "\n";
+            echo "[dry-run] Would send staff AMA digest to {$addr}\n";
             $sent++;
             continue;
         }
@@ -574,9 +576,73 @@ function send_staff_digest(
     }
 }
 
-// Auto-enable weekly staff digest on Mondays when run from cron (daily job).
-if (!$staffDigest && !$isTest && (int) date('N') === 1) {
-    $staffDigest = true;
+// ── Weekly staff AMA digest (System → Scheduled mail) ────────────────────────
+$digestRequested = $staffDigest || $onlyStaffDigest;
+$digestWindow = $staffDigestWindowOverridden
+    ? $staffDigestWindow
+    : staff_ama_digest_window($pdo);
+$digestWhen = new DateTimeImmutable('now');
+$digestWeek = staff_ama_digest_week_key($digestWhen);
+$runStaffDigest = $isTest ? $digestRequested : ($digestRequested || staff_ama_digest_enabled($pdo));
+$digestExit = null;
+
+if (!$isTest && !$digestRequested && !staff_ama_digest_enabled($pdo)) {
+    flightops_log('INFO', 'send_reminders: staff digest disabled', [], 'cron');
+}
+
+if ($runStaffDigest && !$isTest && !staff_ama_digest_enabled($pdo)) {
+    send_reminders_out('Staff AMA digest is disabled (System → Scheduled mail).');
+    flightops_log('INFO', 'send_reminders: staff digest disabled', [], 'cron');
+    $runStaffDigest = false;
+    if ($onlyStaffDigest) {
+        $digestExit = 0;
+    }
+}
+
+$digestRecipients = [];
+if ($runStaffDigest && $isTest) {
+    $digestRecipients = [$testEmail];
+} elseif ($runStaffDigest) {
+    $digestRecipients = staff_ama_digest_recipients($pdo);
+    if ($digestRecipients === []) {
+        send_reminders_out('No staff AMA digest recipients configured.', true);
+        flightops_log('WARN', 'send_reminders: staff digest no recipients', [], 'cron');
+        $runStaffDigest = false;
+        if ($onlyStaffDigest) {
+            $digestExit = 1;
+        }
+    } elseif (!$force && !$digestRequested && !staff_ama_digest_is_send_day($pdo, $digestWhen)) {
+        $weekday = staff_ama_digest_weekday($pdo);
+        send_reminders_out(
+            'Staff AMA digest: not send day (configured '
+            . staff_ama_digest_weekday_label($weekday)
+            . '; today is ' . staff_ama_digest_weekday_label((int) $digestWhen->format('N')) . ').'
+        );
+        flightops_log('INFO', 'send_reminders: staff digest not send day', ['weekday' => $weekday], 'cron');
+        $runStaffDigest = false;
+        if ($onlyStaffDigest) {
+            $digestExit = 0;
+        }
+    } elseif (!$force && staff_ama_digest_week_already_sent($pdo, $digestWeek)) {
+        send_reminders_out("Staff AMA digest already sent for {$digestWeek}. Use --force to resend.");
+        flightops_log('INFO', 'send_reminders: staff digest already sent', ['week' => $digestWeek], 'cron');
+        $runStaffDigest = false;
+        if ($onlyStaffDigest) {
+            $digestExit = 0;
+        }
+    }
+}
+
+if ($digestExit !== null && !$runStaffDigest) {
+    echo "\nDone. Sent: $sent, Skipped: $skipped, Errors: $errors\n";
+    $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
+    flightops_log('INFO', 'send_reminders: done (digest only)', [
+        'sent'       => $sent,
+        'skipped'    => $skipped,
+        'errors'     => $errors,
+        'elapsed_ms' => $elapsedMs,
+    ], 'cron');
+    exit($digestExit);
 }
 
 send_mail_batch_begin($mailCfg);
@@ -584,9 +650,50 @@ register_shutdown_function(static function (): void {
     send_mail_batch_end();
 });
 
-// ── Weekly staff digest ───────────────────────────────────────────────────────
-if ($staffDigest) {
-    send_staff_digest($pdo, $clubName, $staffDigestWindow, $mailCfg, $dryRun, $sent, $errors);
+if ($runStaffDigest) {
+    $deliveryId = null;
+    if (!$dryRun && !$isTest) {
+        $deliveryId = staff_ama_digest_try_claim(
+            $pdo,
+            $digestWeek,
+            $digestWindow,
+            implode(', ', $digestRecipients),
+            $force
+        );
+        if ($deliveryId === null) {
+            send_reminders_out('Could not claim staff AMA digest send slot (already sent or another run in progress).', true);
+            flightops_log('WARN', 'send_reminders: staff digest claim failed', ['week' => $digestWeek], 'cron');
+            $runStaffDigest = false;
+            if ($onlyStaffDigest) {
+                echo "\nDone. Sent: $sent, Skipped: $skipped, Errors: $errors\n";
+                exit(1);
+            }
+        }
+    }
+
+    if ($runStaffDigest) {
+        $errorsBefore = $errors;
+        send_staff_digest(
+            $pdo,
+            $clubName,
+            $digestWindow,
+            $digestRecipients,
+            $mailCfg,
+            $dryRun,
+            $sent,
+            $errors
+        );
+        if ($deliveryId !== null) {
+            $failed = $errors > $errorsBefore;
+            staff_ama_digest_mark_result(
+                $pdo,
+                $deliveryId,
+                !$failed,
+                $failed ? 'One or more staff AMA digest recipients failed' : null
+            );
+        }
+    }
+
     if ($onlyStaffDigest) {
         echo "\nDone. Sent: $sent, Skipped: $skipped, Errors: $errors\n";
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);

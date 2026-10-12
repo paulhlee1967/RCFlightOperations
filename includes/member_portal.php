@@ -116,7 +116,7 @@ function member_portal_create_magic_link(
     $tokenHash = member_portal_hash_token($token);
 
     try {
-        // Keep other unused tokens valid (e.g. AMA + FAA reminder emails the same week).
+        // Keep other unused tokens valid (for example another AMA reminder the same week).
         $pdo->prepare(
             'DELETE FROM member_magic_links
              WHERE member_id = ? AND (expires_at < NOW() OR used_at IS NOT NULL)'
