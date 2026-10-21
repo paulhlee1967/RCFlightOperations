@@ -186,6 +186,43 @@
         return true;
     }
 
+    function fieldElement(field) {
+        if (field === 'signature') {
+            return signatureCanvas;
+        }
+        const named = form.elements.namedItem(field);
+        if (!named || typeof named !== 'object') {
+            return null;
+        }
+        // A radio/checkbox group is a list; highlight the first control in it.
+        if (typeof named.length === 'number' && named.tagName === undefined) {
+            return named[0] || null;
+        }
+        return named;
+    }
+
+    function invalidFeedbackAfter(el) {
+        let sib = el.nextElementSibling;
+        while (sib) {
+            if (sib.classList && sib.classList.contains('invalid-feedback')) {
+                return sib;
+            }
+            sib = sib.nextElementSibling;
+        }
+        return null;
+    }
+
+    function revealInvalidField() {
+        const target = form.querySelector('.is-invalid') || formErrors;
+        if (!target || typeof target.scrollIntoView !== 'function') {
+            return;
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (typeof target.focus === 'function') {
+            target.focus({ preventScroll: true });
+        }
+    }
+
     function showErrors(errors, message) {
         form.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
         const lines = [];
@@ -193,9 +230,13 @@
         if (errors && typeof errors === 'object') {
             Object.entries(errors).forEach(([field, msg]) => {
                 lines.push(msg);
-                const input = form.querySelector('[name="' + field + '"]');
+                const input = fieldElement(field);
                 if (input) {
                     input.classList.add('is-invalid');
+                    const feedback = invalidFeedbackAfter(input);
+                    if (feedback) {
+                        feedback.textContent = msg;
+                    }
                 }
             });
         }
@@ -206,6 +247,7 @@
         }
         formErrors.innerHTML = lines.map((l) => '<div>' + escapeHtml(l) + '</div>').join('');
         formErrors.classList.remove('d-none');
+        revealInvalidField();
     }
 
     function escapeHtml(s) {
@@ -502,6 +544,7 @@
             if (signatureData) {
                 signatureData.value = signatureCanvas.toDataURL('image/png');
             }
+            signatureCanvas.classList.remove('is-invalid');
         }
 
         window.addEventListener('resize', resizeSignatureCanvas);
@@ -558,13 +601,15 @@
             return;
         }
 
+        const clientErrors = {};
         if (!form.trust_attestation || !form.trust_attestation.checked) {
-            showErrors({ trust_attestation: 'You must certify that you have completed TRUST.' }, null);
-            return;
+            clientErrors.trust_attestation = 'You must certify that you have completed TRUST.';
         }
-
-        if (!signatureData.value) {
-            showErrors(null, 'Please sign the application.');
+        if (!signatureData || !signatureData.value) {
+            clientErrors.signature = 'Please sign the application.';
+        }
+        if (Object.keys(clientErrors).length > 0) {
+            showErrors(clientErrors, null);
             return;
         }
 

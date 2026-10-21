@@ -105,6 +105,10 @@ require_once __DIR__ . '/includes/csp_nonce.php';
     padding: 1.25rem 1.35rem;
     background: var(--club-card);
 }
+#signature-pad.is-invalid {
+    border-color: var(--bs-danger) !important;
+    box-shadow: 0 0 0 0.2rem rgba(var(--bs-danger-rgb), 0.25);
+}
 </style>
 
 <div class="row justify-content-center">
@@ -171,6 +175,9 @@ require_once __DIR__ . '/includes/csp_nonce.php';
                                             <a href="<?= h($trustExamUrl) ?>" class="apply-preflight-link" target="_blank" rel="noopener noreferrer">
                                                 Take the TRUST safety test ↗
                                             </a>
+                                        </p>
+                                        <p class="small mb-0 mt-2" style="color: color-mix(in srgb, var(--club-text) 80%, var(--club-muted));">
+                                            Certification is a required checkbox in the Terms &amp; signature section.
                                         </p>
                                     </div>
                                 </div>
@@ -382,18 +389,6 @@ require_once __DIR__ . '/includes/csp_nonce.php';
                         </div>
                     </div>
 
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" name="trust_attestation" value="1" id="trust_attestation" required>
-                        <label class="form-check-label" for="trust_attestation">
-                            <strong>FAA TRUST Compliance (Required for ALL Pilots)</strong>
-                            <span class="d-block mt-1 fw-normal">
-                                I certify that I have passed The Recreational UAS Safety Test (TRUST) as mandated by the FAA,
-                                and I agree to carry proof of completion whenever operating aircraft at the airfield.
-                                (If applicant is under 18, parent/guardian must sign the membership agreement below.)
-                            </span>
-                        </label>
-                    </div>
-
                     <h3 class="h6 fw-semibold mb-1">FAA Recreational Registration</h3>
                     <p class="small mb-2" style="color: color-mix(in srgb, var(--club-text) 82%, var(--club-muted));">
                         Federal law requires pilots operating any aircraft weighing over 250g (0.55 lbs) to register
@@ -474,6 +469,18 @@ require_once __DIR__ . '/includes/csp_nonce.php';
                 <div class="card-header fw-semibold">Terms &amp; signature</div>
                 <div class="card-body">
                     <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="trust_attestation" value="1" id="trust_attestation" required>
+                        <label class="form-check-label" for="trust_attestation">
+                            <strong>FAA TRUST Compliance (Required for ALL Pilots)</strong>
+                            <span class="d-block mt-1 fw-normal">
+                                I certify that I have passed The Recreational UAS Safety Test (TRUST) as mandated by the FAA,
+                                and I agree to carry proof of completion whenever operating aircraft at the airfield.
+                                (If applicant is under 18, parent/guardian must sign the membership agreement below.)
+                            </span>
+                        </label>
+                        <div class="invalid-feedback">You must certify that you have completed TRUST.</div>
+                    </div>
+                    <div class="form-check mb-3">
                         <input class="form-check-input" type="checkbox" name="terms" value="1" id="terms" required>
                         <label class="form-check-label" for="terms">
                             I agree to comply with all club rules and regulations as defined by the PVMAC and the PVMAC
@@ -487,9 +494,11 @@ require_once __DIR__ . '/includes/csp_nonce.php';
                             ·
                             <a href="https://www.pvmac.com/bylaws" target="_blank" rel="noopener noreferrer">Bylaws</a>
                         </label>
+                        <div class="invalid-feedback">You must agree to the club terms.</div>
                     </div>
                     <label class="form-label">Signature <span class="text-danger">*</span></label>
-                    <canvas id="signature-pad" class="border rounded bg-white w-100" style="height:120px; touch-action:none;"></canvas>
+                    <canvas id="signature-pad" class="border rounded bg-white w-100" style="height:120px; touch-action:none;" tabindex="-1"></canvas>
+                    <div class="invalid-feedback">Please sign the application.</div>
                     <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="signature-clear">Clear signature</button>
                     <input type="hidden" name="signature_data" id="signature_data">
                 </div>
