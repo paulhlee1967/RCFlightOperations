@@ -243,6 +243,67 @@ function ama_verify_is_lookup_down(?string $status): bool
 }
 
 /**
+ * Whether an AMA expiry reminder should still go out after a live lookup.
+ *
+ * A confirmed new expiration, or a life membership, suppresses the reminder
+ * and returns the fields to store. If AMA is down, does not match, or does
+ * not return a date, the stored date is left alone and the reminder is sent.
+ *
+ * Life memberships do not overwrite ama_expiration: the verify page has no
+ * real end date, and the parser's +100 year placeholder should not be saved.
+ *
+ * @param array<string, mixed> $lookup Result from ama_verify_membership()
+ * @return array{send:bool, expiration:?string, life_member:bool, reason:string}
+ */
+function ama_verify_reminder_decision(string $storedYmd, array $lookup): array
+{
+    $stored = substr(trim($storedYmd), 0, 10);
+    $status = (string) ($lookup['status'] ?? '');
+
+    $keep = static function (string $reason): array {
+        return [
+            'send'         => true,
+            'expiration'   => null,
+            'life_member'  => false,
+            'reason'       => $reason,
+        ];
+    };
+
+    if (ama_verify_is_lookup_down($status)) {
+        return $keep('lookup_unavailable');
+    }
+
+    if (empty($lookup['ok'])) {
+        return $keep('lookup_inconclusive');
+    }
+
+    if (!empty($lookup['life_member'])) {
+        return [
+            'send'        => false,
+            'expiration'  => null,
+            'life_member' => true,
+            'reason'      => 'life_member',
+        ];
+    }
+
+    $live = trim((string) ($lookup['expiration_ymd'] ?? ''));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $live)) {
+        return $keep('verified_without_date');
+    }
+
+    if ($live === $stored) {
+        return $keep('unchanged');
+    }
+
+    return [
+        'send'        => false,
+        'expiration'  => $live,
+        'life_member' => false,
+        'reason'      => 'expiration_changed',
+    ];
+}
+
+/**
  * Cached AMA site health (form_build_id probe). Does not look up a member.
  *
  * @return array{ok:bool, checked_at:int, message:string, stale:bool}

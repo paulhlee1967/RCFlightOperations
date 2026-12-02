@@ -130,4 +130,79 @@ final class AmaVerifyTest extends TestCase
         $this->assertFalse(ama_verify_is_lookup_down('no_match'));
         $this->assertFalse(ama_verify_is_lookup_down('valid'));
     }
+
+    public function testReminderDecisionSendsWhenLiveDateMatches(): void
+    {
+        $decision = ama_verify_reminder_decision('2026-12-31', ama_verify_result(
+            true,
+            'valid',
+            'Membership verified.',
+            '2026-12-31',
+            '12/31/2026',
+            false
+        ));
+
+        $this->assertTrue($decision['send']);
+        $this->assertNull($decision['expiration']);
+        $this->assertSame('unchanged', $decision['reason']);
+    }
+
+    public function testReminderDecisionSkipsAndReturnsLaterExpiration(): void
+    {
+        $decision = ama_verify_reminder_decision('2026-12-31', ama_verify_result(
+            true,
+            'valid',
+            'Membership verified.',
+            '2027-12-31',
+            '12/31/2027',
+            false
+        ));
+
+        $this->assertFalse($decision['send']);
+        $this->assertSame('2027-12-31', $decision['expiration']);
+        $this->assertFalse($decision['life_member']);
+        $this->assertSame('expiration_changed', $decision['reason']);
+    }
+
+    public function testReminderDecisionMarksLifeMemberWithoutSyntheticDate(): void
+    {
+        $decision = ama_verify_reminder_decision('2026-12-31', ama_verify_result(
+            true,
+            'valid',
+            'Life membership verified.',
+            '2126-12-02',
+            '12/02/2126',
+            true
+        ));
+
+        $this->assertFalse($decision['send']);
+        $this->assertNull($decision['expiration']);
+        $this->assertTrue($decision['life_member']);
+        $this->assertSame('life_member', $decision['reason']);
+    }
+
+    public function testReminderDecisionSendsWhenLookupIsDown(): void
+    {
+        $decision = ama_verify_reminder_decision('2026-12-31', ama_verify_result(
+            false,
+            'unreachable',
+            'AMA lookup down; enter expiration manually.'
+        ));
+
+        $this->assertTrue($decision['send']);
+        $this->assertNull($decision['expiration']);
+        $this->assertSame('lookup_unavailable', $decision['reason']);
+    }
+
+    public function testReminderDecisionSendsWhenAmaDoesNotMatch(): void
+    {
+        $decision = ama_verify_reminder_decision('2026-12-31', ama_verify_result(
+            false,
+            'no_match',
+            'No match found for this AMA number and last name.'
+        ));
+
+        $this->assertTrue($decision['send']);
+        $this->assertSame('lookup_inconclusive', $decision['reason']);
+    }
 }

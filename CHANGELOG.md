@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **AMA expiry reminders check AMA.org first** — `scripts/send_reminders.php` looks up each reminder candidate on the public AMA verify page. A later expiration is saved and that email is skipped; a life membership sets `ama_life_member` and is skipped. If the lookup fails, the reminder still goes out from the stored date. `--dry-run` and `--test-email` report the correction without writing it. The staff digest also omits AMA life members.
 - **AMA expiry reminder copy** — Comments and column notes that still described scheduled FAA expiry mail now say AMA only. The unused `templates/email/faa_expiry_30.php` and `faa_expiry_60.php` templates stay in the repo.
 - **Administration screens** — Configuration is the club page: Club (name, logo, colors, support and membership email) and Membership (renewal season start, first complete records year, dues). The old Installation page is **System** (`system.php`) in the menu: Status, Email, Payments, and Scheduled mail. The unused App name field is gone; the navbar uses Club name.
 - **Discount codes can be edited** — Expired and disabled campaign codes (and active ones) can be updated from Discount codes: code text, amount, what it applies to, notes, and expiration. A new expiration date brings an expired code back; a disabled code stays off until it is enabled.

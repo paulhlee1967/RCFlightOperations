@@ -41,6 +41,14 @@
  *
  * Member reminders and the staff digest only include current members for the
  * current calendar year (same rules as the dashboard and compliance report).
+ * Life members are excluded from both.
+ *
+ * Before each member reminder, the script looks that person up on the public
+ * AMA verify page. When AMA returns a different expiration, that date is saved
+ * and the reminder is skipped. A life membership sets ama_life_member and skips
+ * the reminder. If the lookup fails or does not return a date, the reminder is
+ * sent from the stored date. --dry-run and --test-email report the correction
+ * and skip the email, but do not write the member row.
  *
  * Requires config.php and optional email config (smtp or mail).
  * Templates in templates/email/.
@@ -114,6 +122,8 @@ try {
     require $baseDir . '/includes/staff_ama_digest.php';
     require $baseDir . '/includes/sender_net.php';
     require $baseDir . '/includes/member_portal.php';
+    require_once $baseDir . '/includes/ama_verify.php';
+    require_once $baseDir . '/includes/audit_log.php';
     require $baseDir . '/templates/email/email_layout.php';
 } catch (Throwable $e) {
     send_reminders_out('Bootstrap failed: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine(), true);
@@ -224,6 +234,132 @@ flightops_log('INFO', 'send_reminders: start', [
 function send_reminder_test_limit_reached(?int $testLimit, int $testCount): bool
 {
     return $testLimit !== null && $testCount >= $testLimit;
+}
+
+/**
+ * Confirm the stored AMA expiration with the live verify page before emailing.
+ *
+ * @param array<string, mixed> $member
+ * @return bool True when the reminder should still be sent
+ */
+function reminder_ama_still_due(
+    PDO $pdo,
+    array $member,
+    bool $dryRun,
+    bool $isTest,
+    int &$skipped,
+    int &$errors
+): bool {
+    $memberId = (int) ($member['id'] ?? 0);
+    $stored   = substr(trim((string) ($member['ama_expiration'] ?? '')), 0, 10);
+    $ama      = trim((string) ($member['ama_number'] ?? ''));
+    $lastName = trim((string) ($member['last_name'] ?? ''));
+    $label    = trim($lastName . ' AMA ' . $ama);
+    if ($label === 'AMA') {
+        $label = 'member ' . $memberId;
+    }
+
+    if ($ama === '' || $lastName === '') {
+        send_reminders_out("AMA lookup skipped for member {$memberId}: missing AMA number or last name; using stored expiration.");
+        flightops_log('INFO', 'send_reminders: AMA lookup skipped (missing fields)', [
+            'member_id' => $memberId,
+        ], 'cron');
+
+        return true;
+    }
+
+    try {
+        $lookup = ama_verify_membership($ama, $lastName);
+    } catch (Throwable $e) {
+        send_reminders_out("AMA lookup failed for {$label}; sending from stored expiration {$stored}.");
+        flightops_log('WARN', 'send_reminders: AMA lookup exception', [
+            'member_id' => $memberId,
+            'error'     => $e->getMessage(),
+        ], 'cron');
+
+        return true;
+    }
+
+    $decision = ama_verify_reminder_decision($stored, $lookup);
+    if ($decision['send']) {
+        if ($decision['reason'] === 'lookup_unavailable') {
+            send_reminders_out("AMA lookup unavailable for {$label}; sending from stored expiration {$stored}.");
+            flightops_log('WARN', 'send_reminders: AMA lookup unavailable', [
+                'member_id' => $memberId,
+                'status'    => (string) ($lookup['status'] ?? ''),
+            ], 'cron');
+        }
+
+        return true;
+    }
+
+    $detail = $decision['life_member']
+        ? 'AMA life member'
+        : "expiration {$stored} → {$decision['expiration']}";
+    $write = !$dryRun && !$isTest;
+
+    if ($write) {
+        try {
+            reminder_persist_ama_lookup($pdo, $memberId, $stored, $decision);
+            send_reminders_out("Updated member {$memberId} ({$label}): {$detail}; reminder skipped.");
+        } catch (Throwable $e) {
+            send_reminders_out("Could not save AMA update for member {$memberId} ({$detail}); reminder skipped. {$e->getMessage()}", true);
+            flightops_log('ERROR', 'send_reminders: AMA update failed', [
+                'member_id' => $memberId,
+                'error'     => $e->getMessage(),
+            ], 'cron');
+            $skipped++;
+            $errors++;
+
+            return false;
+        }
+    } else {
+        $prefix = $dryRun ? 'DRY RUN' : 'TEST';
+        send_reminders_out("{$prefix} would update member {$memberId} ({$label}): {$detail}; reminder skipped.");
+    }
+
+    flightops_log('INFO', 'send_reminders: AMA reminder skipped after live lookup', [
+        'member_id' => $memberId,
+        'reason'    => $decision['reason'],
+        'stored'    => $stored,
+        'live'      => $decision['expiration'],
+        'persisted' => $write,
+    ], 'cron');
+    $skipped++;
+
+    return false;
+}
+
+/**
+ * @param array{send:bool, expiration:?string, life_member:bool, reason:string} $decision
+ */
+function reminder_persist_ama_lookup(PDO $pdo, int $memberId, string $storedYmd, array $decision): void
+{
+    $sets   = [];
+    $params = [];
+    $live   = $decision['expiration'];
+    if (is_string($live) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $live)) {
+        $sets[]   = 'ama_expiration = ?';
+        $params[] = $live;
+    }
+    if (!empty($decision['life_member'])) {
+        $sets[] = 'ama_life_member = 1';
+    }
+    if ($sets === []) {
+        return;
+    }
+
+    $params[] = $memberId;
+    $stmt = $pdo->prepare('UPDATE members SET ' . implode(', ', $sets) . ' WHERE id = ?');
+    $stmt->execute($params);
+
+    $detail = json_encode([
+        'reason'               => $decision['reason'],
+        'previous_expiration'  => $storedYmd,
+        'ama_expiration'       => $live,
+        'ama_life_member'      => !empty($decision['life_member']) ? 1 : 0,
+    ], JSON_UNESCAPED_SLASHES);
+    audit_log($pdo, 0, 'ama_expiry_refresh', 'member', $memberId, $detail !== false ? $detail : '');
 }
 
 /**
@@ -440,6 +576,7 @@ function send_reminder_message(
 
 /**
  * Build the staff digest list: current members with AMA expired or expiring soon.
+ * AMA life members are omitted; their stored expiration is not a renewal date.
  *
  * @return array<int, array<string, mixed>>
  */
@@ -459,6 +596,7 @@ function staff_digest_rows(PDO $pdo, int $windowDays): array
                 m.ama_expiration
             FROM members m
             WHERE {$currentMemberWhere}
+              AND (m.ama_life_member = 0 OR m.ama_life_member IS NULL)
               AND (m.ama_expiration IS NOT NULL AND m.ama_expiration != '' AND m.ama_expiration <= ?)
             ORDER BY m.ama_expiration ASC, m.last_name, m.first_name";
 
@@ -708,6 +846,8 @@ if ($runStaffDigest) {
 }
 
 // ── AMA expiry in 60 days (exclude life members) ──────────────────────────
+send_reminders_out('Checking AMA.org before each reminder. A later expiration is saved and that reminder is skipped.');
+
 if ($isTest) {
     $amaSql60 = "
         SELECT m.id, m.first_name, m.last_name, m.email, m.ama_number, m.ama_expiration
@@ -733,6 +873,12 @@ $stmt->execute($currentMemberParams);
 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
     if ($isTest && send_reminder_test_limit_reached($testLimit, $testCount)) {
         break;
+    }
+    if (!reminder_ama_still_due($pdo, $m, $dryRun, $isTest, $skipped, $errors)) {
+        if ($isTest) {
+            $testCount++;
+        }
+        continue;
     }
     send_reminder_message(
         $pdo,
@@ -776,6 +922,9 @@ if (!$isTest) {
     ");
     $stmt->execute($currentMemberParams);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
+        if (!reminder_ama_still_due($pdo, $m, $dryRun, $isTest, $skipped, $errors)) {
+            continue;
+        }
         send_reminder_message(
             $pdo,
             $m,
